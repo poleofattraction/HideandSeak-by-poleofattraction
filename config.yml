@@ -1,0 +1,582 @@
+# ============================================================================
+#  SunflowerHideAndSeek — Хованки для SUNFLOWER.IN.UA
+#
+#  Тексти підтримують:
+#    • класичні коди кольорів: &a &l &r ... (також §)
+#    • HEX-кольори: &#FFC400
+#    • MiniMessage: <gradient:#FFC400:#FF8800>Текст</gradient>, <bold>, <red> ...
+#  Плейсхолдери вигляду {player}, {time}, {hiders} підставляються самим плагіном.
+#
+#  Координати арени (точки появи, межі, точки бонусів) зберігаються окремо
+#  у файлі arena.yml і налаштовуються командами /hs setspawn, /hs setarena тощо.
+#  Команда /hs reload перечитує цей файл і arena.yml.
+# ============================================================================
+
+# ---------------------------------------------------------------------------
+#  ОСНОВНІ НАЛАШТУВАННЯ ГРИ
+# ---------------------------------------------------------------------------
+game:
+  min-players: 3               # мінімум учасників для старту (не менше 2)
+  max-players: 30              # 0 = без обмеження
+  hide-time-seconds: 45        # час на схованку (етап 2)
+  round-time-seconds: 900      # тривалість активної гри: 15 хвилин (етап 3)
+  end-delay-seconds: 8         # скільки секунд показувати результати перед поверненням гравців
+  gamemode: ADVENTURE          # режим гри учасників під час раунду
+  invulnerable: true           # ігнорувати будь-яку шкоду (падіння, вогонь, безодня...)
+  blind-seekers-while-hiding: true      # сліпота шукача під час етапу 2
+  freeze-seekers-while-hiding: true     # шукач не рухається під час етапу 2 (голову повертати можна)
+  on-hider-death: SEEKER       # якщо хованець все ж помер: SEEKER = стає шукачем, RESPAWN = лишається хованцем
+  allow-late-join: false       # дозволити /hs join під час раунду (хованець на етапі 2, шукач на етапі 3)
+  reconnect-grace-seconds: 60  # скільки секунд після відключення можна повернутися в гру з тією ж роллю
+
+# ---------------------------------------------------------------------------
+#  BOSSBAR
+#  Плейсхолдери: {stage} {seekers} {hiders} {time}
+#  Кольори: BLUE, GREEN, PINK, PURPLE, RED, WHITE, YELLOW
+#  Стилі: PROGRESS, NOTCHED_6, NOTCHED_10, NOTCHED_12, NOTCHED_20
+# ---------------------------------------------------------------------------
+bossbar:
+  enabled: true
+  format: "&e&l{stage} &8| &cШукачі: &f{seekers} &8| &aХованці: &f{hiders} &8| &f{time}"
+  overlay: PROGRESS
+  stages:
+    waiting: "ОЧІКУВАННЯ"
+    hiding: "ХОВАЙТЕСЬ"
+    seeking: "ХОВАНКИ"
+    final-hunt: "ФІНАЛЬНЕ ПОЛЮВАННЯ"
+    ending: "КІНЕЦЬ ГРИ"
+  # Колір залежно від часу, що залишився: береться перше правило, де залишок > above-seconds
+  colors:
+    - above-seconds: 600
+      color: GREEN
+    - above-seconds: 300
+      color: YELLOW
+    - above-seconds: 60
+      color: PINK
+  # Особливе оформлення останньої хвилини
+  last-minute:
+    enabled: true
+    seconds: 60
+    color: RED
+    blink: true                # кожну парну секунду колір міняється на blink-color
+    blink-color: WHITE
+    overlay: NOTCHED_20
+    format: "&4&l⚠ {stage} &8| &cШукачі: &f{seekers} &8| &aХованці: &f{hiders} &8| &c&l{time}"
+  hiding:
+    color: BLUE
+    overlay: PROGRESS
+    format: "&9&l{stage} &8| &cШукачі: &f{seekers} &8| &aХованці: &f{hiders} &8| &f{time}"
+  final-hunt:
+    color: RED
+    overlay: NOTCHED_10
+    format: "&4&l☠ {stage} &8| &cШукачі: &f{seekers} &8| &aХованець: &f{hiders} &8| &c&l{time}"
+  ending:
+    color: PURPLE
+    format: "&d&l{stage} &8| &f{time}"
+
+# ---------------------------------------------------------------------------
+#  СИСТЕМА НАПРУЖЕННЯ
+#  Етап вмикається, коли хованців стає не більше hiders-at-most (і на старті їх було більше за поріг).
+#  Імена етапів довільні. Прапорець final-hunt: true змінює BossBar на "final-hunt".
+#  hint.modes: DIRECTION (стрілка + відстань словами) та/або PARTICLES (частинки біля хованця).
+# ---------------------------------------------------------------------------
+tension:
+  enabled: true
+  stages:
+    hint:                      # 5 хованців — шукачі отримують додаткову підказку
+      hiders-at-most: 5
+      message: "&eХованців лишилось &f5&e — шукачі отримали підказку напрямку!"
+      sound: "block.note_block.bell;1.0;1.0"
+      hint:
+        enabled: true
+        interval-seconds: 30
+        modes: [DIRECTION]
+    alarm:                     # 3 хованці — тривожний звук
+      hiders-at-most: 3
+      message: "&cЛишилось &f3&c хованці. Тривога!"
+      sound: "entity.wither.spawn;0.6;1.4"
+      loop-sound:
+        enabled: true
+        sound: "block.note_block.bass;1.0;0.5"
+        interval-seconds: 10
+    final-hunt:                # 1 хованець — фінальне полювання
+      hiders-at-most: 1
+      final-hunt: true
+      title: "&4&l☠ ФІНАЛЬНЕ ПОЛЮВАННЯ"
+      subtitle: "&cЗалишився останній хованець!"
+      message: "&4&lФінальне полювання! &cЗалишився лише один хованець."
+      sound: "entity.ender_dragon.growl;1.0;1.0"
+      loop-sound:
+        enabled: true
+        sound: "entity.warden.heartbeat;1.0;1.0"
+        interval-seconds: 2
+      hint:                    # додаткова підказка шукачам (вимкніть enabled, якщо не потрібна)
+        enabled: true
+        interval-seconds: 15
+        modes: [DIRECTION, PARTICLES]
+        particle: END_ROD
+        particle-count: 12
+        approximate-offset: 3.0
+
+# Пороги слів відстані для підказок (блоки): дуже близько / близько / далеко / дуже далеко.
+# Самі слова — у messages.distance.*
+hints:
+  distance-thresholds: [10, 25, 50]
+
+# ---------------------------------------------------------------------------
+#  ЗДІБНОСТІ
+#  Спільні поля:
+#    enabled          — увімкнено/вимкнено
+#    item             — предмет активації (material, name, lore, slot 0-8); активація правою кнопкою
+#    cooldown-seconds — перезарядка
+#    max-uses         — ліміт використань за раунд (0 = без ліміту)
+#    sound            — "ключ;гучність;тон" або порожньо
+#  Частинки задаються назвою константи Bukkit Particle (END_ROD, CLOUD, FLAME, SOUL_FIRE_FLAME ...).
+# ---------------------------------------------------------------------------
+abilities:
+  seeker:
+    pulse:                     # Імпульс пошуку
+      enabled: true
+      item:
+        material: ECHO_SHARD
+        name: "&b&lІмпульс пошуку"
+        lore:
+          - "&7ПКМ — показати частинками, де"
+          - "&7поблизу ховаються хованці"
+        slot: 0
+      radius: 25
+      duration-seconds: 3
+      cooldown-seconds: 120
+      max-uses: 0
+      particle: END_ROD
+      particle-count: 6
+      approximate-offset: 2.0  # похибка позиції, блоків (виходить лише приблизне місце)
+      ignore-invisible: true   # невидимі хованці не показуються імпульсом
+      sound: "block.beacon.activate;0.8;1.6"
+    compass:                   # Компас пошуку
+      enabled: true
+      item:
+        material: COMPASS
+        name: "&e&lКомпас пошуку"
+        lore:
+          - "&7ПКМ — стрілка компаса вказує"
+          - "&7на найближчого хованця"
+        slot: 1
+      duration-seconds: 20
+      cooldown-seconds: 60
+      max-uses: 0
+      max-range: 0             # 0 = без обмеження відстані
+      sound: "item.lodestone_compass.lock;1.0;1.0"
+    night-vision:              # Нічний зір
+      enabled: true
+      item:
+        material: ENDER_EYE
+        name: "&5&lНічний зір"
+        lore:
+          - "&7ПКМ — тимчасово бачити в темряві"
+        slot: 2
+      duration-seconds: 30
+      cooldown-seconds: 90
+      max-uses: 0
+      sound: "block.enchantment_table.use;1.0;1.2"
+  hider:
+    speed:                     # Прискорення
+      enabled: true
+      item:
+        material: SUGAR
+        name: "&a&lПрискорення"
+        lore:
+          - "&7ПКМ — короткий ривок"
+        slot: 0
+      duration-seconds: 6
+      amplifier: 1             # 0 = Speed I, 1 = Speed II
+      cooldown-seconds: 40
+      max-uses: 4
+      sound: "entity.horse.gallop;1.0;1.2"
+    invisibility:              # Невидимість
+      enabled: true
+      item:
+        material: PHANTOM_MEMBRANE
+        name: "&f&lНевидимість"
+        lore:
+          - "&7ПКМ — зникнути на кілька секунд"
+          - "&7Обмежена кількість використань!"
+        slot: 1
+      duration-seconds: 8
+      cooldown-seconds: 60
+      max-uses: 2              # не можна користуватись нескінченно
+      hide-equipment: true     # ховати броню та предмети в руках від інших гравців
+      sound: "entity.illusioner.cast_spell;1.0;1.0"
+    fake-trail:                # Фальшивий слід
+      enabled: true
+      item:
+        material: FEATHER
+        name: "&d&lФальшивий слід"
+        lore:
+          - "&7ПКМ — залишити фальшиві частинки"
+          - "&7в іншому місці, щоб збити шукачів"
+        slot: 2
+      duration-seconds: 20
+      cooldown-seconds: 45
+      max-uses: 3
+      max-active: 1            # скільки слідів одного гравця може існувати одночасно
+      min-distance: 15
+      max-distance: 30
+      step: 1.5                # на скільки блоків слід зміщується кожні 0,5 с
+      render-distance: 48
+      particle: END_ROD        # той самий вигляд, що й в імпульсі, — щоб заплутати шукачів
+      particle-count: 4
+      sound: "entity.allay.item_given;1.0;1.0"
+
+# ---------------------------------------------------------------------------
+#  БОНУСИ НА АРЕНІ
+#  Точки появи додаються командою /hs addbonus (стоячи на потрібному місці).
+#  Бонус підбирається наближенням; час відраховується від початку етапу пошуку.
+# ---------------------------------------------------------------------------
+bonuses:
+  enabled: true
+  max-active: 3                # одночасно на арені
+  first-spawn-seconds: 60      # перша поява
+  spawn-interval-seconds: 45   # інтервал між хвилями
+  spawn-per-wave: 1
+  lifetime-seconds: 60         # через скільки секунд бонус зникає, якщо його ніхто не підібрав
+  pickup-radius: 1.6
+  spawn-sound: "entity.experience_orb.pickup;1.0;0.8"
+  pickup-sound: "entity.player.levelup;1.0;1.4"
+  types:                       # weight — вага випадкового вибору; roles — хто може підібрати
+    speed:
+      enabled: true
+      weight: 4
+      material: SUGAR
+      name: "&a✦ Бонус: Прискорення"
+      roles: [HIDER]
+      duration-seconds: 8
+      amplifier: 1
+    invisibility:
+      enabled: true
+      weight: 2
+      material: PHANTOM_MEMBRANE
+      name: "&f✦ Бонус: Невидимість"
+      roles: [HIDER]
+      duration-seconds: 6
+    extra-pulse:
+      enabled: true
+      weight: 3
+      material: ECHO_SHARD
+      name: "&b✦ Бонус: Додатковий імпульс"
+      roles: [SEEKER]
+    fake-trail:
+      enabled: true
+      weight: 3
+      material: FEATHER
+      name: "&d✦ Бонус: Фальшивий слід"
+      roles: [HIDER]
+
+# ---------------------------------------------------------------------------
+#  ІНТЕГРАЦІЇ
+#  for-seekers / for-hiders — для кого приховувати (глядач = шукач чи хованець).
+#  Усе повертається як було після завершення раунду.
+# ---------------------------------------------------------------------------
+integrations:
+  tab:
+    # Список гравців ховається через Paper API (Player#unlistPlayer). Якщо в TAB увімкнені
+    # global-playerlist / layout, вони можуть повертати рядки — тоді вимкніть їх для ігрового світу.
+    hide-tablist:
+      for-seekers: true
+      for-hiders: true
+    # Імена над головою через API TAB (NameTagManager#hideNametag) — працює, коли в TAB увімкнені scoreboard-teams.
+    hide-nametags:
+      for-seekers: true
+      for-hiders: true
+  unlimited-nametags:
+    # Через подію PlayerNametagVisibilityEvent (UnlimitedNameTags 2.x) — можна окремо для шукачів і хованців.
+    hide-nametags:
+      for-seekers: true
+      for-hiders: true
+    # Якщо API UNTPaperAPI недоступне, оновлення робиться командами /unt hide та /unt show від консолі.
+    fallback-commands: true
+  bedrock:
+    enabled: true
+    name-prefix: "."           # префікс імен Bedrock-гравців (запасний варіант, якщо Floodgate API недоступне)
+    titles-as-actionbar: true  # для Bedrock показувати заголовки в action bar
+
+# ---------------------------------------------------------------------------
+#  АРЕНА
+# ---------------------------------------------------------------------------
+arena:
+  spawn-spread: 0.0            # випадковий розкид точки появи (блоків); 0 = рівно на точці
+  # Межі та точки появи — у arena.yml (/hs setarena pos1|pos2|radius <n>)
+
+# ---------------------------------------------------------------------------
+#  ЗАХИСТ АРЕНИ (діє на учасників запущеної гри; дозвіл hideandseek.bypass обходить усе)
+# ---------------------------------------------------------------------------
+protection:
+  block-break: true
+  block-place: true
+  block-physical: true         # натискні плити, витоптування ґрунту
+  block-interactable: true     # двері, кнопки, лежаки, верстаки тощо
+  interact-entities: true      # рамки, стійки для броні, транспорт, villagers...
+  allow-containers: false      # дозволити відкривати скрині/бочки/шалкери
+  lock-inventory: true         # заборона викидати, пересувати предмети та міняти руки
+  block-commands: true
+  block-teleport: true         # телепорти пересування, перли, хорус, /tp та ін. (крім телепортів плагіна)
+  block-elytra: true
+  allowed-commands: [hs, hideandseek, hns]
+  # Блоки, з якими взаємодіяти МОЖНА (підтримується * на початку/в кінці): ховатися за дверима тощо
+  allowed-interact-blocks:
+    - "*_DOOR"
+    - "*_TRAPDOOR"
+    - "*_FENCE_GATE"
+
+# ---------------------------------------------------------------------------
+#  НАГОРОДИ
+#  Нічого не прописано в коді: items — предмети, commands — команди від консолі ({player}, {uuid}).
+#  hiders-win — переможці-хованці, seekers-win — переможці-шукачі, participation — усім учасникам.
+# ---------------------------------------------------------------------------
+rewards:
+  enabled: true
+  hiders-win:
+    enabled: true
+    message: "&aНагорода за перемогу хованців отримана!"
+    items:
+      diamonds:
+        material: DIAMOND
+        amount: 3
+    commands: []
+    # приклад: commands: ["eco give {player} 100", "lp user {player} permission settemp hs.vip true 1d"]
+  seekers-win:
+    enabled: true
+    message: "&aНагорода за перемогу шукачів отримана!"
+    items:
+      diamonds:
+        material: DIAMOND
+        amount: 3
+    commands: []
+  participation:
+    enabled: false
+    message: "&7Дякуємо за гру!"
+    items:
+      bread:
+        material: BREAD
+        amount: 2
+    commands: []
+
+# ---------------------------------------------------------------------------
+#  СТАТИСТИКА ТА ДОСЯГНЕННЯ (SQLite, виконується не в головному потоці)
+# ---------------------------------------------------------------------------
+stats:
+  enabled: true
+  file: stats.db
+
+achievements:
+  enabled: true
+  master-of-disguise:
+    name: "Майстер маскування"
+    description: "Протриматись усі 15 хвилин хованцем"
+    commands: []
+  elusive:
+    name: "Невловимий"
+    description: "Не бути знайденим у п'яти іграх"
+    required-hides: 5
+    commands: []
+  hunter:
+    name: "Мисливець"
+    description: "Знайти п'ять гравців за один раунд"
+    required-found: 5
+    commands: []
+  last-witness:
+    name: "Останній свідок"
+    description: "Залишитися останнім хованцем"
+    commands: []
+  ruthless:
+    name: "Безжальний"
+    description: "Знайти всіх хованців"
+    commands: []     # приклад: ["give {player} diamond 5"]
+
+# ---------------------------------------------------------------------------
+#  ЗВУКИ: "ключ;гучність;тон". Порожньо або none — без звуку.
+# ---------------------------------------------------------------------------
+sounds:
+  start: "block.note_block.pling;1.0;1.0"
+  countdown: "block.note_block.hat;1.0;1.5"
+  seek-start: "entity.ender_dragon.growl;0.7;1.2"
+  found: "entity.player.attack.crit;1.0;0.8"
+  found-self: "entity.wither.hurt;1.0;1.0"
+  found-finder: "entity.experience_orb.pickup;1.0;1.0"
+  last-seconds: "block.note_block.hat;1.0;2.0"
+  win: "ui.toast.challenge_complete;1.0;1.0"
+  lose: "entity.villager.no;1.0;1.0"
+  achievement: "entity.player.levelup;1.0;1.0"
+
+# ---------------------------------------------------------------------------
+#  ПОВІДОМЛЕННЯ
+# ---------------------------------------------------------------------------
+messages:
+  prefix: "&#FFC400&lХованки &8» &7"
+  no-permission: "&cУ вас немає дозволу на цю дію."
+  player-only: "&cЦю команду можна виконати лише в грі."
+  player-not-found: "&cГравця &f{player}&c не знайдено онлайн."
+  unknown-command: "&cНевідома підкоманда. Допомога: &f/hs help"
+
+  help:
+    - "&#FFC400&l☀ Хованки &8— &7команди"
+    - "&e/hs join &8— &7приєднатись до гри"
+    - "&e/hs leave &8— &7вийти з гри"
+    - "&e/hs status &8— &7стан поточного раунду"
+    - "&e/hs stats [гравець] &8— &7статистика"
+    - "&6/hs start &8— &7запустити гру"
+    - "&6/hs stop &8— &7примусово завершити"
+    - "&6/hs seeker <гравець> &8— &7призначити шукача"
+    - "&6/hs setspawn | setseeker | sethider &8— &7точки появи"
+    - "&6/hs setarena pos1|pos2|radius <n>|clear|info &8— &7межі арени"
+    - "&6/hs addbonus | clearbonus &8— &7точки бонусів"
+    - "&6/hs reload &8— &7перезавантажити конфігурацію"
+
+  join:
+    success: "&aВи приєднались до гри. &7Гравців: &f{players}&7 (мінімум {min})."
+    broadcast: "&f{player} &7приєднався до гри &8({players})"
+    already: "&cВи вже в грі."
+    full: "&cГра заповнена."
+    game-running: "&cГра вже триває. Дочекайтесь наступного раунду."
+    arena-not-ready: "&cАрена ще не налаштована. Зверніться до адміністрації."
+  leave:
+    success: "&7Ви вийшли з гри."
+    broadcast: "&f{player} &7вийшов з гри &8({players})"
+    not-in-game: "&cВи не берете участі в грі."
+  start:
+    success: "&aГру запущено!"
+    no-session: "&cНіхто ще не приєднався. Гравці мають виконати &f/hs join&c."
+    already-running: "&cГра вже запущена."
+    arena-not-ready: "&cСпочатку налаштуйте арену: &f/hs setspawn&c (або setseeker + sethider)."
+    not-enough: "&cНедостатньо гравців: &f{players}&c, потрібно щонайменше &f{min}&c."
+  stop:
+    success: "&7Гру зупинено."
+    no-game: "&cАктивної гри немає."
+    lobby-closed: "&cЛобі гри закрито адміністратором."
+  seeker:
+    usage: "&cВикористання: &f/hs seeker <гравець>"
+    set: "&aПерший шукач: &f{player}"
+    converted: "&a{player} тепер шукач."
+    not-in-game: "&c{player} не бере участі в грі."
+    not-hider: "&c{player} вже шукач."
+    not-now: "&cЗараз призначити шукача неможливо."
+  reload:
+    success: "&aКонфігурацію перезавантажено."
+  status:
+    none: "&7Зараз гри немає. Приєднатись: &f/hs join"
+    lines:
+      - "&#FFC400&l☀ Стан гри"
+      - "&7Етап: &f{phase}"
+      - "&7Гравців: &f{players}&7 (мінімум {min})"
+      - "&7Шукачі: &c{seekers}&7, хованці: &a{hiders}"
+      - "&7Залишилось часу: &f{time}"
+  phase-names:
+    waiting: "очікування гравців"
+    hiding: "ховаємось"
+    seeking: "пошук"
+    ending: "завершення"
+  stats:
+    unavailable: "&cСтатистика недоступна (вимкнена або немає драйвера SQLite)."
+    no-data: "&7Для &f{player}&7 ще немає статистики."
+    lines:
+      - "&#FFC400&l☀ Статистика &f{player}"
+      - "&7Зіграно раундів: &f{rounds}"
+      - "&7Перемог за шукача: &f{seeker_wins}&7, за хованця: &f{hider_wins}"
+      - "&7Знайдено гравців: &f{found}"
+      - "&7Найдовше виживання: &f{longest}"
+      - "&7Успішних схованок: &f{hides}"
+      - "&7Досягнення: &f{achievements}"
+
+  setup:
+    spawn-set: "&aЗагальну точку появи встановлено."
+    seeker-spawn-set: "&aТочку появи шукача встановлено."
+    hider-spawn-set: "&aТочку появи хованців встановлено."
+    arena-pos1: "&7Перший кут арени запам'ятано."
+    arena-pos2: "&7Другий кут арени запам'ятано."
+    arena-set: "&aМежі арени встановлено: &f{bounds}"
+    arena-cleared: "&7Межі арени видалено."
+    arena-info: "&7Межі: &f{bounds}&7, точок бонусів: &f{bonus}"
+    arena-usage: "&cВикористання: &f/hs setarena pos1|pos2|radius <n>|clear|info"
+    arena-radius-range: "&cРадіус має бути від 5 до 2000."
+    arena-different-worlds: "&cКути арени в різних світах."
+    bonus-added: "&aТочку бонусу додано. Усього: &f{count}"
+    bonus-cleared: "&7Усі точки бонусів видалено."
+
+  game:
+    hide-start: "&aГру розпочато! &7У вас є &f{seconds}&7 с, щоб сховатись. Шукач: &c{seeker}"
+    seek-start: "&cПошук розпочато! &7Раунд триває &f{minutes}&7 хв."
+    countdown: "&eПошук почнеться через &f{seconds}&e с"
+    role-hider-chat: "&aВи — &lХОВАНЕЦЬ&a. Сховайтесь і не дайте шукачам вас вдарити!"
+    role-seeker-chat: "&cВи — &lШУКАЧ&c. Знайдіть і вдарте усіх хованців!"
+    found: "&f{finder} &7знайшов &f{player}&7. &7Хованців: &a{hiders}&7, шукачів: &c{seekers}"
+    found-death: "&f{player} &7вибув і став шукачем. &7Хованців: &a{hiders}&7, шукачів: &c{seekers}"
+    found-admin: "&f{player} &7став шукачем. &7Хованців: &a{hiders}&7, шукачів: &c{seekers}"
+    seeker-promoted: "&7Шукачів не лишилось — &f{player}&7 тепер шукач."
+    player-left: "&f{player} &7покинув гру."
+    player-disconnected: "&f{player} &7відключився. Може повернутись протягом &f{seconds}&7 с."
+    player-reconnected: "&f{player} &7повернувся в гру."
+    player-timeout: "&f{player} &7не повернувся й вибув з гри."
+    late-join: "&f{player} &7приєднався до гри."
+    out-of-bounds: "&cНе виходьте за межі арени!"
+    command-blocked: "&cПід час гри команди заборонені."
+    teleport-blocked: "&cПід час гри телепортація заборонена."
+    state-restored: "&7Ваш інвентар і місце розташування відновлено."
+  titles:
+    role-hider:
+      title: "&a&lХОВАНЕЦЬ"
+      subtitle: "&7Сховайтесь, поки шукач сліпий"
+    role-seeker:
+      title: "&c&lШУКАЧ"
+      subtitle: "&7Зачекайте, поки хованці сховаються"
+    seek-start:
+      title: "&c&lПОШУК!"
+      subtitle: "&7Хованців шукають"
+    found:
+      title: "&c&lВас знайшли!"
+      subtitle: "&7Тепер ви шукач — {finder}"
+    win:
+      title: "&a&lПЕРЕМОГА!"
+      subtitle: ""
+    lose:
+      title: "&c&lПОРАЗКА"
+      subtitle: ""
+  ability-names:
+    pulse: "Імпульс пошуку"
+    compass: "Компас пошуку"
+    night-vision: "Нічний зір"
+    speed: "Прискорення"
+    invisibility: "Невидимість"
+    fake-trail: "Фальшивий слід"
+  ability:
+    cooldown: "&c{ability}: перезарядка &f{seconds}&c с"
+    no-uses: "&c{ability}: ліміт використань вичерпано"
+    not-now: "&cЗараз здібність недоступна"
+    activated: "&a{ability} активовано"
+    pulse-empty: "&7Поблизу нікого не видно"
+    no-hiders: "&7Хованців поблизу не знайдено"
+    compass-hint: "&e🧭 Найближчий хованець: &f{distance}"
+  distance:
+    very-near: "&cдуже близько"
+    near: "&6близько"
+    far: "&eдалеко"
+    very-far: "&7дуже далеко"
+  tension:
+    direction-hint: "&e{arrow} &7Найближчий хованець: &f{distance}"
+  bonus:
+    spawned: "&e✦ На арені з'явився бонус!"
+    picked: "&aВи підібрали бонус: &f{bonus}"
+  end:
+    time-up: "&aЧас вичерпано! &7Перемогли хованці."
+    all-found: "&cУсіх хованців знайдено! &7Перемогли шукачі."
+    admin: "&7Гру завершено адміністратором."
+    abort: "&7Гру скасовано: замало гравців."
+    winners-hiders: "&aПереможці (хованці): &f{players}"
+    winners-seekers: "&cПереможці (шукачі): &f{players}"
+    stats:
+      - "&#FFC400&l☀ Підсумки раунду"
+      - "&7Тривалість пошуку: &f{duration}&7, знайдено хованців: &f{found_total}"
+      - "&7Найкращий мисливець: &f{top_finder} &7({top_finder_count})"
+      - "&7Найдовше протримався: &f{best_survivor} &7({best_survivor_time})"
+    personal: "&7Ваш результат: знайдено &f{found}&7, час у грі хованцем &f{survival}"
+  achievement:
+    unlocked: "&6★ Досягнення: &e{name} &8— &7{description}"

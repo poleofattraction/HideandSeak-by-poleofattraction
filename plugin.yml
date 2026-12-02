@@ -1,0 +1,45 @@
+name: SunflowerHideAndSeek
+version: '${project.version}'
+main: ua.sunflower.hideandseek.SunflowerHideAndSeek
+api-version: '1.21'
+authors: [SUNFLOWER.IN.UA]
+description: Хованки (Hide & Seek) для сервера SUNFLOWER.IN.UA
+softdepend: [TAB, UnlimitedNameTags, floodgate, Geyser-Spigot]
+
+commands:
+  hs:
+    description: Керування грою Хованки
+    usage: /hs help
+    aliases: [hideandseek, hns]
+
+permissions:
+  hideandseek.play:
+    description: Приєднуватись до гри, виходити з неї, дивитись статус і статистику
+    default: true
+  hideandseek.admin:
+    description: Усі адміністративні команди
+    default: op
+    children:
+      hideandseek.admin.start: true
+      hideandseek.admin.stop: true
+      hideandseek.admin.seeker: true
+      hideandseek.admin.reload: true
+      hideandseek.admin.setup: true
+  hideandseek.admin.start:
+    description: /hs start
+    default: op
+  hideandseek.admin.stop:
+    description: /hs stop
+    default: op
+  hideandseek.admin.seeker:
+    description: /hs seeker
+    default: op
+  hideandseek.admin.reload:
+    description: /hs reload
+    default: op
+  hideandseek.admin.setup:
+    description: /hs setspawn, setseeker, sethider, setarena, addbonus, clearbonus
+    default: op
+  hideandseek.bypass:
+    description: Обхід заборони команд та захисту арени під час гри
+    default: op
